@@ -1,0 +1,15 @@
+{
+  "name": "guada-plugin-free-search",
+  "version": "0.3.0",
+  "private": true,
+  "description": "GuaDa plugin: keyless multi-engine web search and webpage fetch, ported from dsh-free-search",
+  "license": "SEE LICENSE IN LICENSE",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "zod": "^4.6.7"
+  }
+}

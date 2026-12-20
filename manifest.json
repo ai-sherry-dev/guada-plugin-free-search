@@ -1,0 +1,424 @@
+{
+  "id": "free-search",
+  "name": "免费网络搜索",
+  "version": "0.3.0",
+  "description": "免 API Key 的多引擎网页搜索与网页抓取（dsh-free-search 移植版）",
+  "author": "ai-sherry-dev",
+  "category": "user",
+  "main": "index.js",
+  "apiVersion": 5,
+  "icon": "assets/icon.svg",
+  "permissions": ["net", "llm"],
+  "entries": {
+    "backend": "index.js",
+    "frontend": "frontend/dist"
+  },
+  "configSchema": {
+    "fields": [
+      {
+        "key": "provider",
+        "type": "select",
+        "label": "默认搜索引擎",
+        "default": "auto",
+        "options": [
+          { "label": "自动（按语言路由 + 回退链）", "value": "auto" },
+          { "label": "多引擎并发合并（multi）", "value": "multi" },
+          { "label": "Bing（免 Key）", "value": "bing" },
+          { "label": "DuckDuckGo HTML（免 Key）", "value": "ddg" },
+          { "label": "DuckDuckGo Lite（免 Key）", "value": "ddg-lite" },
+          { "label": "AnySearch", "value": "anysearch" },
+          { "label": "SearXNG（公共实例或自建）", "value": "searxng" },
+          { "label": "Exa（有 Key 走 Key，无 Key 走匿名 MCP）", "value": "exa" },
+          { "label": "Tavily（免 Key 匿名档可用）", "value": "tavily" },
+          { "label": "Keenable", "value": "keenable" },
+          { "label": "Firecrawl", "value": "firecrawl" },
+          { "label": "Parallel（免 Key 匿名档可用）", "value": "parallel" },
+          { "label": "You.com（免 Key 匿名档可用）", "value": "you" },
+          { "label": "百度 HTML（免 Key）", "value": "baidu-html" },
+          { "label": "360 搜索（免 Key）", "value": "so360" },
+          { "label": "搜狗（免 Key）", "value": "sogou" },
+          { "label": "微信搜索（免 Key）", "value": "wechat" },
+          { "label": "今日头条（免 Key）", "value": "toutiao" },
+          { "label": "智谱", "value": "zhipu" },
+          { "label": "秘塔", "value": "metaso" },
+          { "label": "DeepSeek 搜索工具", "value": "deepseek-tools" },
+          { "label": "Serper", "value": "serper" },
+          { "label": "SerpApi", "value": "serpapi" },
+          { "label": "Brave Search（需 Key）", "value": "brave" },
+          { "label": "百度千帆（需 Key）", "value": "baidu" },
+          { "label": "Kimi · Moonshot（需 Key）", "value": "kimi" },
+          { "label": "阿里云百炼（需 Key）", "value": "aliyun" },
+          { "label": "Jina Search（需 Key）", "value": "jina" },
+          { "label": "Outcrawl（需 Key）", "value": "outcrawl" },
+          { "label": "TinyFish（需 Key）", "value": "tinyfish" },
+          { "label": "OpenAI 模型内置（按次计费，仅显式选择）", "value": "openai" },
+          { "label": "Gemini 模型内置（按次计费，仅显式选择）", "value": "gemini" },
+          { "label": "Claude 模型内置（按次计费，仅显式选择）", "value": "claude" }
+        ],
+        "description": "auto 会按查询语言走语言池（默认 bing + anysearch + exa + tavily），失败自动回退到链上的下一个引擎。"
+      },
+      {
+        "key": "lang",
+        "type": "select",
+        "label": "搜索语言",
+        "default": "zh",
+        "options": [
+          { "label": "中文", "value": "zh" },
+          { "label": "English", "value": "en" },
+          { "label": "Русский", "value": "ru" },
+          { "label": "日本語", "value": "ja" }
+        ],
+        "description": "影响 Accept-Language 与 Bing 本地化（bingMarket 显式设置时优先生效）。"
+      },
+      {
+        "key": "promptLanguage",
+        "type": "select",
+        "label": "提示词语言",
+        "default": "en",
+        "options": [
+          { "label": "English", "value": "en" },
+          { "label": "中文", "value": "zh" }
+        ],
+        "description": "注入给模型的 free-search 提示词段语言。"
+      },
+      {
+        "key": "safeSearch",
+        "type": "select",
+        "label": "安全搜索",
+        "default": "off",
+        "options": [
+          { "label": "关闭", "value": "off" },
+          { "label": "中等", "value": "moderate" },
+          { "label": "严格", "value": "strict" }
+        ],
+        "description": "作用于 Bing / DuckDuckGo 等支持的引擎；可按次通过工具参数覆盖。"
+      },
+      {
+        "key": "bingMarket",
+        "type": "text",
+        "label": "Bing 市场 (mkt)",
+        "default": "zh-CN",
+        "placeholder": "zh-CN；留空 = 不发送 mkt，由 Bing 按请求推断",
+        "description": "仅对 Bing 生效。海外出口 IP 下 mkt=zh-CN 可能返回空结果，可留空或改为 en-US。"
+      },
+      {
+        "key": "searchProfile",
+        "type": "select",
+        "label": "搜索强度",
+        "default": "off",
+        "options": [
+          { "label": "跟随引擎设置（默认）", "value": "off" },
+          { "label": "快速（8 秒预算）", "value": "fast" },
+          { "label": "均衡（15 秒预算）", "value": "balanced" },
+          { "label": "深入（30 秒预算 + 多引擎合并）", "value": "deep" }
+        ],
+        "description": "仅在 provider=auto 时生效；deep 会切换为 multi 并发合并。"
+      },
+      {
+        "key": "searchBudgetMs",
+        "type": "number",
+        "label": "搜索总预算（毫秒）",
+        "default": 0,
+        "description": "整次搜索（含串行回退）的总超时；0 = 按搜索强度自动（默认 30 秒）。范围 1000–120000。"
+      },
+      {
+        "key": "multiMaxEngines",
+        "type": "number",
+        "label": "multi 并发引擎上限",
+        "default": 0,
+        "description": "multi 模式同时查询的引擎数；0 = 按搜索强度/语言池自动。"
+      },
+      {
+        "key": "multiMaxResults",
+        "type": "number",
+        "label": "multi 合并结果上限",
+        "default": 20,
+        "description": "multi 合并去重后最多返回多少条（1–100）。"
+      },
+      {
+        "key": "cache",
+        "type": "boolean",
+        "label": "启用结果缓存",
+        "default": true,
+        "description": "相同查询短时间内命中缓存，避免触发上游限流。"
+      },
+      {
+        "key": "cacheTtl",
+        "type": "number",
+        "label": "缓存时长（分钟）",
+        "default": 5,
+        "description": "0–5 分钟；0 表示禁用缓存。"
+      },
+      {
+        "key": "keylessFirst",
+        "type": "boolean",
+        "label": "免 Key 档优先",
+        "default": true,
+        "description": "对同时支持免 Key 匿名档与 Key 档的引擎（exa/tavily/keenable/firecrawl/parallel/anysearch/you），先走匿名档，限流或失败后再改用 Key，节省额度。"
+      },
+      {
+        "key": "disabledEngines",
+        "type": "textarea",
+        "label": "禁用引擎",
+        "placeholder": "逗号或换行分隔，例如：firecrawl, keenable",
+        "description": "列出的引擎不参与任何搜索与回退。"
+      },
+      {
+        "key": "fallbackOrder",
+        "type": "textarea",
+        "label": "回退顺序（可选）",
+        "placeholder": "逗号或换行分隔，例如：bing, ddg, ddg-lite, anysearch",
+        "description": "自定义引擎优先级；未列出的引擎按默认顺序补在后面。留空 = 默认顺序。"
+      },
+      {
+        "key": "blockedDomains",
+        "type": "textarea",
+        "label": "屏蔽域名",
+        "placeholder": "逗号或换行分隔，例如：example.com, ads.example",
+        "description": "搜索结果与抓取都会过滤这些域名及其子域名。"
+      },
+      {
+        "key": "searchProxy",
+        "type": "text",
+        "label": "搜索代理",
+        "placeholder": "http://127.0.0.1:7890 或 socks5://127.0.0.1:7891（留空跟随环境变量）",
+        "description": "搜索引擎请求使用的代理；留空则跟随系统/环境变量。"
+      },
+      {
+        "key": "fetchProxy",
+        "type": "text",
+        "label": "抓取代理",
+        "placeholder": "http://127.0.0.1:7890（仅 http/https，留空跟随环境变量）",
+        "description": "网页抓取层（web_fetch）使用的代理。"
+      },
+      {
+        "key": "browserFetch",
+        "type": "boolean",
+        "label": "启用无头浏览器抓取",
+        "default": true,
+        "description": "直连拿不到正文时用本机 Chrome/Edge 无头渲染（Windows 自动探测常见路径）。"
+      },
+      {
+        "key": "browserPath",
+        "type": "text",
+        "label": "浏览器可执行文件路径（可选）",
+        "placeholder": "留空自动探测",
+        "description": "自定义无头浏览器路径；填写后只认这一个路径。"
+      },
+      {
+        "key": "fetchPrefer",
+        "type": "select",
+        "label": "云端抓取优先顺序",
+        "default": "exa",
+        "options": [
+          { "label": "Exa 优先", "value": "exa" },
+          { "label": "Firecrawl 优先", "value": "firecrawl" }
+        ]
+      },
+      {
+        "key": "parallelFetch",
+        "type": "select",
+        "label": "Parallel 兜底抓取",
+        "default": "off",
+        "options": [
+          { "label": "关闭", "value": "off" },
+          { "label": "免 Key 档", "value": "keyless" },
+          { "label": "Key 档", "value": "keyed" }
+        ],
+        "description": "前面所有抓取层失败后，是否把 URL 发给 Parallel。默认关闭。"
+      },
+      {
+        "key": "extract",
+        "type": "select",
+        "label": "正文抽取",
+        "default": "off",
+        "options": [
+          { "label": "关闭（返回原始文本/HTML）", "value": "off" },
+          { "label": "启发式抽取正文", "value": "simple" }
+        ]
+      },
+      {
+        "key": "tavilyApiKey",
+        "type": "password",
+        "label": "Tavily API Key（可选）",
+        "placeholder": "tvly-...；留空使用匿名档"
+      },
+      {
+        "key": "exaApiKey",
+        "type": "password",
+        "label": "Exa API Key（可选）",
+        "placeholder": "留空使用匿名 MCP 档"
+      },
+      {
+        "key": "firecrawlApiKey",
+        "type": "password",
+        "label": "Firecrawl API Key（可选）",
+        "placeholder": "fc-...；留空使用免 Key 档（部分出口 IP 会被拒）"
+      },
+      {
+        "key": "keenableApiKey",
+        "type": "password",
+        "label": "Keenable API Key（可选）"
+      },
+      {
+        "key": "parallelApiKey",
+        "type": "password",
+        "label": "Parallel API Key（可选）"
+      },
+      {
+        "key": "anysearchApiKey",
+        "type": "password",
+        "label": "AnySearch API Key（可选）"
+      },
+      {
+        "key": "zhipuApiKey",
+        "type": "password",
+        "label": "智谱 API Key（可选）"
+      },
+      {
+        "key": "deepseekApiKey",
+        "type": "password",
+        "label": "DeepSeek API Key（可选，deepseek-official / deepseek-tools 共用）"
+      },
+      {
+        "key": "deepseekToolsApiKey",
+        "type": "password",
+        "label": "DeepSeek 搜索工具专用 Key（可选）"
+      },
+      {
+        "key": "metasoApiKey",
+        "type": "password",
+        "label": "秘塔 API Key（可选）"
+      },
+      {
+        "key": "serperApiKey",
+        "type": "password",
+        "label": "Serper API Key（可选）"
+      },
+      {
+        "key": "serpapiApiKey",
+        "type": "password",
+        "label": "SerpApi API Key（可选）"
+      },
+      {
+        "key": "googleCseApiKey",
+        "type": "password",
+        "label": "Google CSE API Key（可选）"
+      },
+      {
+        "key": "googleCseId",
+        "type": "text",
+        "label": "Google CSE 项目 ID（可选）",
+        "placeholder": "Programmable Search Engine ID"
+      },
+      {
+        "key": "braveApiKey",
+        "type": "password",
+        "label": "Brave Search API Key（可选）",
+        "placeholder": "BRAVE_API_KEY"
+      },
+      {
+        "key": "baiduApiKey",
+        "type": "password",
+        "label": "百度千帆 API Key（可选）",
+        "placeholder": "BAIDU_API_KEY"
+      },
+      {
+        "key": "kimiApiKey",
+        "type": "password",
+        "label": "Kimi · Moonshot API Key（可选）",
+        "placeholder": "MOONSHOT_API_KEY"
+      },
+      {
+        "key": "aliyunApiKey",
+        "type": "password",
+        "label": "阿里云百炼 API Key（可选）",
+        "placeholder": "DASHSCOPE_API_KEY"
+      },
+      {
+        "key": "jinaApiKey",
+        "type": "password",
+        "label": "Jina Search API Key（可选）",
+        "placeholder": "JINA_API_KEY"
+      },
+      {
+        "key": "outcrawlApiKey",
+        "type": "password",
+        "label": "Outcrawl API Key（可选）",
+        "placeholder": "OUTCRAWL_API_KEY"
+      },
+      {
+        "key": "tinyfishApiKey",
+        "type": "password",
+        "label": "TinyFish API Key（可选）",
+        "placeholder": "TINYFISH_API_KEY"
+      },
+      {
+        "key": "openaiApiKey",
+        "type": "password",
+        "label": "OpenAI API Key（可选，模型内置搜索，按次计费）",
+        "placeholder": "OPENAI_API_KEY"
+      },
+      {
+        "key": "openaiModel",
+        "type": "text",
+        "label": "OpenAI 搜索模型（可选）",
+        "placeholder": "留空使用上游默认"
+      },
+      {
+        "key": "openaiBaseUrl",
+        "type": "text",
+        "label": "OpenAI 兼容 Base URL（可选）",
+        "placeholder": "留空使用官方端点"
+      },
+      {
+        "key": "geminiApiKey",
+        "type": "password",
+        "label": "Gemini API Key（可选，模型内置搜索，按次计费）",
+        "placeholder": "GEMINI_API_KEY（兼容 GOOGLE_API_KEY）"
+      },
+      {
+        "key": "geminiModel",
+        "type": "text",
+        "label": "Gemini 搜索模型（可选）",
+        "placeholder": "留空使用上游默认"
+      },
+      {
+        "key": "geminiBaseUrl",
+        "type": "text",
+        "label": "Gemini Base URL（可选）",
+        "placeholder": "留空使用官方端点"
+      },
+      {
+        "key": "claudeApiKey",
+        "type": "password",
+        "label": "Claude API Key（可选，模型内置搜索，按次计费）",
+        "placeholder": "ANTHROPIC_API_KEY"
+      },
+      {
+        "key": "claudeModel",
+        "type": "text",
+        "label": "Claude 搜索模型（可选）",
+        "placeholder": "留空使用上游默认"
+      },
+      {
+        "key": "claudeBaseUrl",
+        "type": "text",
+        "label": "Claude Base URL（可选）",
+        "placeholder": "留空使用官方端点"
+      },
+      {
+        "key": "openalexApiKey",
+        "type": "password",
+        "label": "OpenAlex API Key（可选，学术检索提额）",
+        "placeholder": "OPENALEX_API_KEY"
+      },
+      {
+        "key": "semanticScholarApiKey",
+        "type": "password",
+        "label": "Semantic Scholar API Key（可选，引用关系）",
+        "placeholder": "SEMANTIC_SCHOLAR_API_KEY"
+      }
+    ]
+  }
+}

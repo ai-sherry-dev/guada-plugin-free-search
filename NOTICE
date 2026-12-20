@@ -1,0 +1,48 @@
+guada-plugin-free-search
+========================
+
+This plugin is a port of dsh-free-search for the GuaDa plugin runtime.
+
+Upstream project:
+  Repository : https://github.com/DDDMUC/dsh-free-search
+  Version    : 1.3.7 (package.json)
+  Commit     : 4ee8d77f89857ea644b8cc182f658ba4aa51c7b2 (2026-12-20)
+  Copyright  : Copyright (c) 2026 dsh-free-search contributors
+  License    : MIT + NO CLAUDE License (MITNC-1.0) — full text in ./LICENSE
+
+Files under src/upstream/ are copied from the upstream `lib/` directory
+(excluding the DeepSeek Harness host glue: index.js, client.js, restore.js,
+mcp_server.js, mcp_engines.js, external engines installer, research/platform
+tool wrappers). Files under src/guada/ and the built index.js are modified
+/additive work that adapts the upstream engine layer to the GuaDa plugin API
+(no DeepSeek Harness runtime dependency).
+
+Per the upstream license, the original copyright notice, permission notice and
+Section 2 (NO CLAUDE EXCLUSION) apply to this plugin and any derivative work.
+
+Changes relative to upstream:
+  - Ported host integration from Cordis / DeepSeek Harness services to the
+    GuaDa PluginApi (registerToolKit, registerPromptSection, configSchema).
+  - Added a headless search service (src/guada/search-service.js) that wires
+    the upstream engines, routing, fallback chain, cooldowns, key rotation,
+    cache and result quality assessment without the DSH runtime.
+  - Added a fetch service wrapper (src/guada/fetch-service.js) around the
+    upstream fetch quality chain.
+  - Added a multi-engine search mode (provider=multi, searchProfile=deep,
+    multi_search) and extra tools (domain/scholar/platform/video/weather/
+    research/cache_search) adapted from upstream lib/mcp_server.js.
+  - Folded the 10 optional extension engine packages (brave, baidu, kimi,
+    aliyun, jina, outcrawl, tinyfish, openai, gemini, claude) into the plugin
+    as built-in engines (src/upstream/engines-ext/).
+  - Added GuaDa-native local commands (/free-search-engine, /free-search-test),
+    settings-page RPC (get_status / test_engines / set_provider / clear_cache)
+    and a settings/diagnostics slot UI (frontend/src/settings-page.js).
+  - Added deep_research (GuaDa-native: sub-question planning + evidence
+    gathering + synthesis through the host PluginApi LLM `complete()`, replacing
+    upstream's DSH external-research-extension / subagent host) and an explicit
+    parallel_fetch tool (URL sent to Parallel only when the model calls it after
+    user approval; upstream's post-execute approval hook is DSH-specific).
+  - Minimal fix in src/upstream/engines/shared.js: fetchHtml / fetchHtmlWithRetry
+    now abort immediately when the passed AbortSignal is already aborted, so
+    the search budget/timeout is honoured instead of retrying a cancelled request.
+  - Bundled to CommonJS with esbuild for the GuaDa external plugin loader.
