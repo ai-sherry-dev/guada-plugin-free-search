@@ -1,5 +1,5 @@
 /**
- * GuaDa 插件入口（ESM 源码；构建脚本用 esbuild 打包为根目录 index.js，CommonJS）。
+ * GuaDa 插件入口（PluginApi v6 / apply(ctx)；ESM 源码，构建脚本用 esbuild 打包为根目录 index.js，CommonJS）。
  *
  * 注册能力：
  *  - 工具包 `free_search`：free_web_search / free_web_fetch / free_search_test / free_search_extra
@@ -13,6 +13,16 @@
  *
  * 配置由 manifest.configSchema 生成表单；工具每次执行时重新读取宿主设置，
  * 保存后无需重启/重载插件即可生效。
+ *
+ * v6 对应关系（apply(ctx) 装载期一次，禁用再启用不会重复注册）：
+ *  - api.registerToolKit    → ctx.tools.registerKit
+ *  - api.registerPromptSection → ctx.prompts.registerSection
+ *  - api.registerLocalCommand  → ctx.commands.registerLocal
+ *  - api.registerRpc        → ctx.rpc.register
+ *  - api.registerSlot       → ctx.slots.register
+ *  - api.getData/setValue   → ctx.storage.getData / setValue
+ *  - api.getDataDir()       → ctx.storage.dataDir（回退 ctx.plugin.dataDir）
+ *  - api.complete(options)  → ctx.llm.complete({ modelId, messages, ... })
  */
 import { z } from "zod";
 
@@ -83,31 +93,71 @@ function makeLogger(prefix) {
   };
 }
 
+/**
+ * v5 `api.complete({ system, prompt, maxTokens, ... })` 的 v6 等价包装。
+ *
+ * v6 没有全局默认模型（缺 modelId 会抛 MODEL_REQUIRED），为保持 v5「缺省用第一个可用模型」
+ * 的行为，这里按需取宿主模型清单的第一个；`prompt` 折算为最后一条 user 消息。
+ * 宿主机型能力不可用时返回 undefined，调用方（deep_research）自动降级为确定性证据包。
+ */
+function createComplete(ctx) {
+  const llm = ctx && ctx.llm;
+  if (!llm || typeof llm.complete !== "function" || typeof llm.listModels !== "function") return undefined;
+  return async (options = {}) => {
+    const requested = typeof options.modelId === "string" ? options.modelId.trim() : "";
+    let modelId = requested;
+    if (!modelId) {
+      const models = await llm.listModels();
+      const first = Array.isArray(models) ? models[0] : undefined;
+      if (!first) throw new Error("no model configured; add one in Settings → Model providers");
+      modelId = first.id;
+    }
+    const messages = Array.isArray(options.messages) ? [...options.messages] : [];
+    if (options.prompt !== undefined && options.prompt !== null) {
+      messages.push({ role: "user", content: String(options.prompt) });
+    }
+    return llm.complete({
+      modelId,
+      messages,
+      system: options.system,
+      temperature: options.temperature,
+      maxTokens: options.maxTokens,
+      signal: options.signal,
+      purpose: options.purpose,
+    });
+  };
+}
+
 class FreeSearchPlugin {
   constructor() {
     this.manifest = {
       id: PLUGIN_ID,
       name: "免费网络搜索",
-      version: "0.3.0",
+      version: "0.3.1",
       description: "免 API Key 的多引擎网页搜索与网页抓取（dsh-free-search 移植版）",
       author: "donggua-zen",
       category: "user",
       main: "index.js",
-      apiVersion: 5,
+      apiVersion: 6,
       icon: "assets/icon.svg",
       permissions: ["net", "llm"],
       entries: { backend: "index.js", frontend: "frontend/dist" },
     };
   }
 
-  async onLoad(api) {
-    this.api = api;
+  /** 装载期：注册工具包 / 提示词段 / 命令 / RPC / slot（禁用再启用不会重复调用） */
+  async apply(ctx) {
+    this.ctx = ctx;
     const logger = makeLogger(PLUGIN_ID);
-    const getConfig = createConfigReader(api, logger);
+    const storage = (ctx && ctx.storage) || undefined;
+    const getConfig = createConfigReader(storage, logger);
     this.getConfig = getConfig;
     let dataDir;
     try {
-      dataDir = typeof api.getDataDir === "function" ? api.getDataDir() : undefined;
+      dataDir =
+        (storage && storage.dataDir) ||
+        (ctx && ctx.plugin && ctx.plugin.dataDir) ||
+        undefined;
     } catch (error) {
       logger.warn(`data dir unavailable: ${error?.message ?? error}`);
     }
@@ -120,10 +170,10 @@ class FreeSearchPlugin {
       dataDir,
       searchService: this.searchService,
       fetchService: this.fetchService,
-      complete: typeof api.complete === "function" ? (options) => api.complete(options) : undefined,
+      complete: createComplete(ctx),
     });
 
-    api.registerToolKit({
+    ctx.tools.registerKit({
       id: "free_search",
       name: "免费网络搜索",
       description: "多引擎免 Key 网页搜索与网页抓取",
@@ -401,7 +451,7 @@ class FreeSearchPlugin {
       },
     });
 
-    api.registerPromptSection({
+    ctx.prompts.registerSection({
       name: "free-search.usage",
       order: 1100,
       scope: "global",
@@ -417,10 +467,10 @@ class FreeSearchPlugin {
     });
 
     // 本地斜杠命令：/free-search-engine、/free-search-test
-    if (typeof api.registerLocalCommand === "function") {
-      for (const command of createLocalCommands({ api, getConfig, searchService: this.searchService })) {
+    if (ctx.commands && typeof ctx.commands.registerLocal === "function") {
+      for (const command of createLocalCommands({ storage, getConfig, searchService: this.searchService })) {
         try {
-          api.registerLocalCommand(command);
+          ctx.commands.registerLocal(command);
         } catch (error) {
           logger.warn(`register local command ${command.name} failed: ${error?.message ?? error}`);
         }
@@ -428,8 +478,8 @@ class FreeSearchPlugin {
     }
 
     // 设置页 RPC（SettingsPage.js 通过 /plugins/free-search/rpc/<method> 调用）
-    if (typeof api.registerRpc === "function") {
-      api.registerRpc({
+    if (ctx.rpc && typeof ctx.rpc.register === "function") {
+      ctx.rpc.register({
         get_status: async () => {
           const cfg = await getConfig();
           return {
@@ -457,7 +507,7 @@ class FreeSearchPlugin {
           if (!providerOptions().includes(provider)) {
             throw new Error(`unknown provider "${provider}"`);
           }
-          await api.setValue("provider", provider);
+          await storage.setValue("provider", provider);
           return { ok: true, provider };
         },
         clear_cache: async () => {
@@ -468,8 +518,8 @@ class FreeSearchPlugin {
     }
 
     // 设置页 slot（components/SystemSettings.vue 侧边栏「插件」分组）
-    if (typeof api.registerSlot === "function") {
-      api.registerSlot({
+    if (ctx.slots && typeof ctx.slots.register === "function") {
+      ctx.slots.register({
         name: "settings",
         component: "SettingsPage",
         mode: "list",

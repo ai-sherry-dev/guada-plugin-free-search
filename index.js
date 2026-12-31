@@ -163,11 +163,11 @@ function normalizeConfig(raw = {}) {
   cfg.fallbackOn = fallbackOnList.length > 0 ? fallbackOnList : void 0;
   return cfg;
 }
-function createConfigReader(api, logger) {
+function createConfigReader(storage, logger) {
   return async () => {
     let raw = {};
     try {
-      raw = await api.getData() || {};
+      raw = await storage?.getData() || {};
     } catch (error) {
       logger?.warn?.(`read plugin config failed: ${error?.message ?? error}`);
     }
@@ -3964,7 +3964,7 @@ function promptText(cfg) {
 
 // src/guada/commands.js
 var MAX_TEST_ENGINES = 8;
-function createLocalCommands({ api, getConfig, searchService }) {
+function createLocalCommands({ storage, getConfig, searchService }) {
   const options = providerOptions();
   return [
     {
@@ -3996,7 +3996,7 @@ function createLocalCommands({ api, getConfig, searchService }) {
         if (arg !== "auto" && arg !== "multi" && !isKnownEngine(arg)) {
           return { text: `\u672A\u77E5\u5F15\u64CE "${arg}"`, data: { ok: false, error: "unknown-engine", arg } };
         }
-        await api.setValue("provider", arg);
+        await storage.setValue("provider", arg);
         return {
           text: `free-search \u9ED8\u8BA4\u5F15\u64CE\u5DF2\u5207\u6362\u4E3A\uFF1A${arg}\uFF08${ENGINE_LABELS[arg] ?? arg}\uFF09\uFF0C\u4E0B\u4E00\u6B21\u641C\u7D22\u751F\u6548\u3002`,
           data: { ok: true, provider: arg, previous: current }
@@ -13478,30 +13478,59 @@ function makeLogger(prefix) {
     }
   };
 }
+function createComplete(ctx) {
+  const llm = ctx && ctx.llm;
+  if (!llm || typeof llm.complete !== "function" || typeof llm.listModels !== "function") return void 0;
+  return async (options = {}) => {
+    const requested = typeof options.modelId === "string" ? options.modelId.trim() : "";
+    let modelId = requested;
+    if (!modelId) {
+      const models = await llm.listModels();
+      const first = Array.isArray(models) ? models[0] : void 0;
+      if (!first) throw new Error("no model configured; add one in Settings \u2192 Model providers");
+      modelId = first.id;
+    }
+    const messages = Array.isArray(options.messages) ? [...options.messages] : [];
+    if (options.prompt !== void 0 && options.prompt !== null) {
+      messages.push({ role: "user", content: String(options.prompt) });
+    }
+    return llm.complete({
+      modelId,
+      messages,
+      system: options.system,
+      temperature: options.temperature,
+      maxTokens: options.maxTokens,
+      signal: options.signal,
+      purpose: options.purpose
+    });
+  };
+}
 var FreeSearchPlugin = class {
   constructor() {
     this.manifest = {
       id: PLUGIN_ID,
       name: "\u514D\u8D39\u7F51\u7EDC\u641C\u7D22",
-      version: "0.3.0",
+      version: "0.3.1",
       description: "\u514D API Key \u7684\u591A\u5F15\u64CE\u7F51\u9875\u641C\u7D22\u4E0E\u7F51\u9875\u6293\u53D6\uFF08dsh-free-search \u79FB\u690D\u7248\uFF09",
       author: "donggua-zen",
       category: "user",
       main: "index.js",
-      apiVersion: 5,
+      apiVersion: 6,
       icon: "assets/icon.svg",
       permissions: ["net", "llm"],
       entries: { backend: "index.js", frontend: "frontend/dist" }
     };
   }
-  async onLoad(api) {
-    this.api = api;
+  /** 装载期：注册工具包 / 提示词段 / 命令 / RPC / slot（禁用再启用不会重复调用） */
+  async apply(ctx) {
+    this.ctx = ctx;
     const logger = makeLogger(PLUGIN_ID);
-    const getConfig = createConfigReader(api, logger);
+    const storage = ctx && ctx.storage || void 0;
+    const getConfig = createConfigReader(storage, logger);
     this.getConfig = getConfig;
     let dataDir;
     try {
-      dataDir = typeof api.getDataDir === "function" ? api.getDataDir() : void 0;
+      dataDir = storage && storage.dataDir || ctx && ctx.plugin && ctx.plugin.dataDir || void 0;
     } catch (error) {
       logger.warn(`data dir unavailable: ${error?.message ?? error}`);
     }
@@ -13513,9 +13542,9 @@ var FreeSearchPlugin = class {
       dataDir,
       searchService: this.searchService,
       fetchService: this.fetchService,
-      complete: typeof api.complete === "function" ? (options) => api.complete(options) : void 0
+      complete: createComplete(ctx)
     });
-    api.registerToolKit({
+    ctx.tools.registerKit({
       id: "free_search",
       name: "\u514D\u8D39\u7F51\u7EDC\u641C\u7D22",
       description: "\u591A\u5F15\u64CE\u514D Key \u7F51\u9875\u641C\u7D22\u4E0E\u7F51\u9875\u6293\u53D6",
@@ -13712,7 +13741,7 @@ var FreeSearchPlugin = class {
         });
       }
     });
-    api.registerPromptSection({
+    ctx.prompts.registerSection({
       name: "free-search.usage",
       order: 1100,
       scope: "global",
@@ -13726,17 +13755,17 @@ var FreeSearchPlugin = class {
         }
       }
     });
-    if (typeof api.registerLocalCommand === "function") {
-      for (const command of createLocalCommands({ api, getConfig, searchService: this.searchService })) {
+    if (ctx.commands && typeof ctx.commands.registerLocal === "function") {
+      for (const command of createLocalCommands({ storage, getConfig, searchService: this.searchService })) {
         try {
-          api.registerLocalCommand(command);
+          ctx.commands.registerLocal(command);
         } catch (error) {
           logger.warn(`register local command ${command.name} failed: ${error?.message ?? error}`);
         }
       }
     }
-    if (typeof api.registerRpc === "function") {
-      api.registerRpc({
+    if (ctx.rpc && typeof ctx.rpc.register === "function") {
+      ctx.rpc.register({
         get_status: async () => {
           const cfg = await getConfig();
           return {
@@ -13764,7 +13793,7 @@ var FreeSearchPlugin = class {
           if (!providerOptions().includes(provider)) {
             throw new Error(`unknown provider "${provider}"`);
           }
-          await api.setValue("provider", provider);
+          await storage.setValue("provider", provider);
           return { ok: true, provider };
         },
         clear_cache: async () => {
@@ -13773,8 +13802,8 @@ var FreeSearchPlugin = class {
         }
       });
     }
-    if (typeof api.registerSlot === "function") {
-      api.registerSlot({
+    if (ctx.slots && typeof ctx.slots.register === "function") {
+      ctx.slots.register({
         name: "settings",
         component: "SettingsPage",
         mode: "list",

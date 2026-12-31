@@ -2,7 +2,7 @@
  * GuaDa 插件配置 → 上游 free-search 风格的配置对象。
  *
  * 宿主把 manifest.configSchema 表单的值按 key 存在 `plugin:<id>` 设置分组里，
- * 由 `api.getData()` 读取。这里负责把表单里的 textarea（逗号/换行分隔的列表）
+ * 由 `ctx.storage.getData()` 读取（PluginApi v6）。这里负责把表单里的 textarea（逗号/换行分隔的列表）
  * 与缺省值归一化成搜索服务认识的形状；未在表单里暴露的键原样透传，便于高级用户
  * 直接改设置文件或沿用手写 JSON 配置。
  */
@@ -154,12 +154,12 @@ export function normalizeConfig(raw = {}) {
   return cfg;
 }
 
-/** 配置读取封装：每次调用重新读宿主设置，做到「改完保存即生效」。 */
-export function createConfigReader(api, logger) {
+/** 配置读取封装：每次调用重新读宿主设置（ctx.storage.getData），做到「改完保存即生效」。 */
+export function createConfigReader(storage, logger) {
   return async () => {
     let raw = {};
     try {
-      raw = (await api.getData()) || {};
+      raw = (await storage?.getData()) || {};
     } catch (error) {
       logger?.warn?.(`read plugin config failed: ${error?.message ?? error}`);
     }

@@ -1,12 +1,12 @@
 {
   "id": "free-search",
   "name": "免费网络搜索",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "免 API Key 的多引擎网页搜索与网页抓取（dsh-free-search 移植版）",
   "author": "ai-sherry-dev",
   "category": "user",
   "main": "index.js",
-  "apiVersion": 5,
+  "apiVersion": 6,
   "icon": "assets/icon.svg",
   "permissions": ["net", "llm"],
   "entries": {

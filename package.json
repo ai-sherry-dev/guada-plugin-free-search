@@ -1,6 +1,6 @@
 {
   "name": "guada-plugin-free-search",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "GuaDa plugin: keyless multi-engine web search and webpage fetch, ported from dsh-free-search",
   "license": "SEE LICENSE IN LICENSE",

@@ -1,9 +1,10 @@
 /**
- * 动作型本地斜杠命令（GuaDa `registerLocalCommand`）：
+ * 动作型本地斜杠命令（PluginApi v6 `ctx.commands.registerLocal`）：
  *  - /free-search-engine [auto|multi|<engine-id>]  查看 / 切换默认搜索引擎
  *  - /free-search-test [engine ...]                 测试引擎连通性（诊断）
  *
  * 命令不进 LLM 上下文、不落用户消息；结果文本通过 LocalCommandResult.text 返回。
+ * 写设置走 `ctx.storage.setValue`（由入口把 storage 传进来）。
  */
 import { formatEngineTests } from "./format.js";
 import { effectiveAllowedEngines, isKnownEngine, normalizeChainEnabled } from "./chains.js";
@@ -11,7 +12,7 @@ import { defaultTestableEngines, ENGINE_LABELS, providerOptions } from "./status
 
 const MAX_TEST_ENGINES = 8;
 
-export function createLocalCommands({ api, getConfig, searchService }) {
+export function createLocalCommands({ storage, getConfig, searchService }) {
   const options = providerOptions();
 
   return [
@@ -46,7 +47,7 @@ export function createLocalCommands({ api, getConfig, searchService }) {
         if (arg !== "auto" && arg !== "multi" && !isKnownEngine(arg)) {
           return { text: `未知引擎 "${arg}"`, data: { ok: false, error: "unknown-engine", arg } };
         }
-        await api.setValue("provider", arg);
+        await storage.setValue("provider", arg);
         return {
           text: `free-search 默认引擎已切换为：${arg}（${ENGINE_LABELS[arg] ?? arg}），下一次搜索生效。`,
           data: { ok: true, provider: arg, previous: current },

@@ -80,9 +80,9 @@ test("status: engine readiness, badges and redaction", () => {
 
 test("local commands: /free-search-engine info + switch + validation", async () => {
   const store = { provider: "auto" };
-  const api = { setValue: async (key, value) => { store[key] = value; } };
+  const storage = { setValue: async (key, value) => { store[key] = value; } };
   const commands = createLocalCommands({
-    api,
+    storage,
     getConfig: async () => normalizeConfig(store),
     searchService: { testEngines: async () => [] },
   });
@@ -107,7 +107,7 @@ test("local commands: /free-search-engine info + switch + validation", async () 
 test("local commands: /free-search-test runs selected engines", async () => {
   let seen = null;
   const commands = createLocalCommands({
-    api: { setValue: async () => {} },
+    storage: { setValue: async () => {} },
     getConfig: async () => normalizeConfig({}),
     searchService: {
       testEngines: async (args) => {
@@ -241,24 +241,32 @@ test("built bundle registers commands, RPC handlers, settings slot and new modes
 
   const registry = { commands: [], rpcs: {}, slots: [], tools: [] };
   const saved = {};
-  const api = {
-    getData: async () => ({ provider: "bing", tavilyApiKey: "secret-key-value", lang: "zh", promptLanguage: "zh" }),
-    getDataDir: () => os.tmpdir(),
-    setValue: async (key, value) => {
-      saved[key] = value;
+  // v6（apply(ctx)）最小上下文：storage / llm / tools / prompts / commands / rpc / slots
+  const ctx = {
+    storage: {
+      dataDir: os.tmpdir(),
+      getData: async () => ({ provider: "bing", tavilyApiKey: "secret-key-value", lang: "zh", promptLanguage: "zh" }),
+      setValue: async (key, value) => {
+        saved[key] = value;
+      },
     },
-    complete: async () => ({ text: "[]", model: "m" }),
-    registerToolKit: (def) => {
-      def.onLoad({ registerTool: (tool) => registry.tools.push(tool) });
-      return {};
+    llm: {
+      listModels: async () => [{ id: "stub-model" }],
+      complete: async () => ({ text: "[]", model: "stub-model" }),
     },
-    registerPromptSection: () => {},
-    registerLocalCommand: (command) => registry.commands.push(command),
-    registerRpc: (methods) => Object.assign(registry.rpcs, methods),
-    registerSlot: (slot) => registry.slots.push(slot),
+    tools: {
+      registerKit: (def) => {
+        def.onLoad({ registerTool: (tool) => registry.tools.push(tool) });
+        return {};
+      },
+    },
+    prompts: { registerSection: () => {} },
+    commands: { registerLocal: (command) => registry.commands.push(command) },
+    rpc: { register: (methods) => Object.assign(registry.rpcs, methods) },
+    slots: { register: (slot) => registry.slots.push(slot) },
   };
 
-  await plugin.onLoad(api);
+  await plugin.apply(ctx);
   assert.deepEqual(registry.commands.map((c) => c.name), ["free-search-engine", "free-search-test"]);
   assert.deepEqual(Object.keys(registry.rpcs).sort(), ["clear_cache", "get_status", "set_provider", "test_engines"]);
   assert.equal(registry.slots.length, 1);
@@ -267,7 +275,7 @@ test("built bundle registers commands, RPC handlers, settings slot and new modes
   assert.equal(registry.slots[0].meta.label, "免费网络搜索");
 
   const status = await registry.rpcs.get_status();
-  assert.equal(status.version, "0.3.0");
+  assert.equal(status.version, "0.3.1");
   assert.equal(status.config.provider, "bing");
   assert.equal(status.config.tavilyApiKey, undefined);
   assert.ok(status.config.configuredSecrets.includes("tavilyApiKey"));

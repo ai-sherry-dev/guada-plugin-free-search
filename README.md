@@ -86,7 +86,7 @@ guada-plugin-free-search/
 │  │  └─ result_quality.js / multi_policy.js / serp_engines.js / ...
 │  └─ guada/              # GuaDa 适配层
 │     ├─ entry.js         # 插件入口：工具包 / 提示词段 / 本地命令 / RPC / settings slot
-│     ├─ config.js        # api.getData() → 上游风格配置
+│     ├─ config.js        # ctx.storage.getData() → 上游风格配置
 │     ├─ chains.js        # 白名单 / 回退链 / 语言池路由（含扩展引擎）
 │     ├─ extra-engines.js # 扩展引擎汇总/结果归一化
 │     ├─ failure.js       # 失败分类（quota/auth/bot-wall/transient/invalid-response）
@@ -145,7 +145,7 @@ curl -X PUT http://127.0.0.1:3000/api/v1/plugins/global -H "Content-Type: applic
 - 设置 / 诊断 UI：`settings` slot 诊断面板（Vue render-function 组件，共享 `window.__GuaDaShared__`，RPC 后端 `get_status`/`test_engines`/`set_provider`/`clear_cache`）。
 - `deep_research`：GuaDa 原生实现 —— 宿主 LLM（`api.complete`）拆解子问题 → 多子问题 `research`（检索 + 抓取）→ 合并来源 → LLM 综合 Markdown 报告 → 保存到 `dataDir/reports/`；LLM 不可用/失败自动退回证据包。上游依赖 DSH 外部研究扩展包 + `research_host` 子代理会话桥，GuaDa 无对应宿主机制，故改为本实现。
 - `parallel_fetch`：仅当模型显式调用时把 URL 发给 Parallel（用户确认由对话完成；不支持上游 DSH 的 `tools/post-execute` 审批钩子与 `parallelFetch:"ask"` 状态机）。
-- 数据：冷却状态与页面缓存写 `api.getDataDir()`（`cooldowns.json` / `fetch-cooldowns.json` / `research.db` / `reports/`），不写安装目录或 home 下其他产品目录。
+- 数据：冷却状态与页面缓存写 `ctx.storage.dataDir`（`cooldowns.json` / `fetch-cooldowns.json` / `research.db` / `reports/`），不写安装目录或 home 下其他产品目录。
 - 最小修补（见 NOTICE）：`src/upstream/engines/shared.js` 的 `fetchHtml/fetchHtmlWithRetry` 在传入的 signal 已 abort 时立即失败，不再把已取消请求重试 3 次（否则总预算超时后仍会挂 30s+）。
 
 未迁移（依赖 DSH 宿主机制，无对应物）：

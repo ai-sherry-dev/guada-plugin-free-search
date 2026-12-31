@@ -5,7 +5,7 @@
  *
  * 与上游差异：
  *  - 凭据来自插件配置字段（或环境变量兜底），不依赖 MCP 进程环境变量；
- *  - 页面缓存写到插件 dataDir（api.getDataDir()），不写 ~/.cache/dsh-free-search；
+ *  - 页面缓存写到插件 dataDir（`ctx.storage.dataDir`），不写 ~/.cache/dsh-free-search；
  *  - research 的网页抓取复用本插件的 fetch-service（同一套 SSRF/代理引导/质量链）。
  */
 import fs from "node:fs";

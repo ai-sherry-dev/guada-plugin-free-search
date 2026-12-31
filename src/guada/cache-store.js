@@ -2,7 +2,7 @@
  * 已抓取页面缓存（research 文档缓存 + cache_search 数据源）。
  *
  * 上游用 ~/.cache/dsh-free-search/research.db；本插件改为写插件 dataDir
- * （api.getDataDir()），不碰宿主安装目录/用户 home 下的其他产品目录。
+ * （`ctx.storage.dataDir`），不碰宿主安装目录/用户 home 下的其他产品目录。
  * node:sqlite 不可用时整体降级为 no-op（与上游一致）。
  */
 import fs from "node:fs";
